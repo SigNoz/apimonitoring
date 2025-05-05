@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apidemo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: load-script
+  namespace: apidemo
+data:
+  load.sh: |
+    #!/bin/bash
+
+    GREEN='\033[0;32m'
+    RED='\033[0;31m'
+    NC='\033[0m'
+
+    BASE_URL="http://api-demo-service.apidemo.svc.cluster.local/api"
+
+    simulate_error() {
+        local error_type=$((RANDOM % 5))
+        case $error_type in
+            0) sleep 5; return 1 ;;
+            1) return 429 ;;
+            2) return 500 ;;
+            3) return 400 ;;
+            4) return 401 ;;
+        esac
+    }
+
+    make_request() {
+        local endpoint=$1
+        local should_simulate_error=$2
+
+        if [ "$should_simulate_error" = "true" ]; then
+            simulate_error
+            error_code=$?
+            if [ $error_code -ne 0 ]; then
+                echo -e "${RED}$error_code${NC}"
+                return
+            fi
+        fi
+
+        status_code=$(curl -s -w "%{http_code}" -o /dev/null "$endpoint")
+
+        if [ "$status_code" -ge 200 ] && [ "$status_code" -lt 300 ]; then
+            echo -e "${GREEN}$status_code${NC}"
+        else
+            echo -e "${RED}$status_code${NC}"
+        fi
+    }
+
+    test_endpoint() {
+        local endpoint=$1
+        local should_simulate_error=$((RANDOM % 100 < 15))
+        if [ $should_simulate_error -eq 1 ]; then
+            make_request "$endpoint" "true"
+        else
+            make_request "$endpoint" "false"
+        fi
+    }
+
+    run_tests() {
+        echo "Testing API endpoints..."
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333"
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333/repos"
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333/followers"
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333/following"
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333/starred"
+        test_endpoint "${BASE_URL}/github/users/shivanshuraj1333/events"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/commits"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/issues"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/pulls"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/contributors"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/languages"
+        test_endpoint "${BASE_URL}/github/repos/shivanshuraj1333/kafka-opentelemetry-instrumentation/readme"
+        test_endpoint "${BASE_URL}/github/search/repositories?q=opentelemetry&sort=stars&order=desc"
+        test_endpoint "${BASE_URL}/github/search/code?q=opentelemetry+language:java"
+        test_endpoint "${BASE_URL}/github/search/issues?q=opentelemetry+is:open"
+        test_endpoint "${BASE_URL}/github/orgs/SigNoz"
+        test_endpoint "${BASE_URL}/github/orgs/SigNoz/repos"
+        test_endpoint "${BASE_URL}/github/orgs/SigNoz/members"
+        test_endpoint "${BASE_URL}/nasa/apod"
+        test_endpoint "${BASE_URL}/nasa/apod?date=2024-04-01"
+        test_endpoint "${BASE_URL}/nasa/mars/photos?sol=1000"
+        test_endpoint "${BASE_URL}/nasa/neo?startDate=2024-04-01&endDate=2024-04-07"
+        test_endpoint "${BASE_URL}/reddit/top/programming"
+        test_endpoint "${BASE_URL}/reddit/new/programming"
+        test_endpoint "${BASE_URL}/reddit/rising/programming"
+        test_endpoint "${BASE_URL}/hackernews/top"
+        test_endpoint "${BASE_URL}/hackernews/new"
+        test_endpoint "${BASE_URL}/hackernews/best"
+        test_endpoint "${BASE_URL}/hackernews/user/torvalds"
+        test_endpoint "${BASE_URL}/hackernews/item/1"
+        test_endpoint "${BASE_URL}/giphy/search?q=cat&limit=10"
+        test_endpoint "${BASE_URL}/giphy/trending?limit=10"
+        test_endpoint "${BASE_URL}/giphy/random?tag=dog"
+        test_endpoint "${BASE_URL}/jokes/random"
+        test_endpoint "${BASE_URL}/jokes/random?category=Programming"
+        test_endpoint "${BASE_URL}/jokes/categories"
+        test_endpoint "${BASE_URL}/test/trace"
+    }
+
+    while true; do
+        run_tests
+        delay=$((RANDOM % 171 + 10))
+        echo "Waiting ${delay} seconds before next run..."
+        sleep $delay
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+  namespace: apidemo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: load-generator
+  template:
+    metadata:
+      labels:
+        app: load-generator
+    spec:
+      containers:
+        - name: load-generator
+          image: alpine:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - apk add --no-cache bash curl;
+              bash /load/load.sh
+          volumeMounts:
+            - name: load-script-volume
+              mountPath: /load
+      volumes:
+        - name: load-script-volume
+          configMap:
+            name: load-script

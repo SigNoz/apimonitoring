@@ -1,0 +1,142 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apidemo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector-conf
+  namespace: apidemo
+  labels:
+    app: opentelemetry
+    component: otel-collector-conf
+data:
+  otel-collector-config: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      attributes/rename:
+        actions:
+          - key: net.peer.name
+            from_attribute: peer.address
+            action: upsert
+          - key: net.peer.name
+            from_attribute: server.address
+            action: upsert
+          - key: http.url
+            from_attribute: url.full
+            action: upsert
+    exporters:
+      debug:
+      otlp/staging:
+        endpoint: "ingest.us.staging.signoz.cloud:443"
+        headers:
+          signoz-ingestion-key: "6mSgIVNipAqXeWrYZGTUWCdBi-GkbRz3dIyC"
+      otlp/demo:
+        endpoint: "ingest.in.signoz.cloud:443"
+        headers:
+          signoz-ingestion-key: "IgnJqrWDfRj3zR4x3e4yaeCqucZK6wysHA-l"
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging, otlp/demo, debug]
+        metrics:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging, otlp/demo]
+        logs:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging, otlp/demo]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opentelemetry-collector
+  namespace: apidemo
+  labels:
+    app: opentelemetry
+    component: otel-collector
+spec:
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      protocol: TCP
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      protocol: TCP
+      targetPort: 4318
+    - name: metrics
+      port: 8888
+  selector:
+    component: otel-collector
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  namespace: apidemo
+  labels:
+    app: opentelemetry
+    component: otel-collector
+spec:
+  selector:
+    matchLabels:
+      app: opentelemetry
+      component: otel-collector
+  minReadySeconds: 5
+  progressDeadlineSeconds: 120
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: opentelemetry
+        component: otel-collector
+    spec:
+      containers:
+        - command:
+            - "/otelcol"
+            - "--config=/conf/otel-collector-config.yaml"
+          image: otel/opentelemetry-collector:latest
+          name: otel-collector
+          resources:
+            limits:
+              cpu: "1"
+              memory: 2Gi
+            requests:
+              cpu: 200m
+              memory: 400Mi
+          ports:
+            - containerPort: 55679
+            - containerPort: 4317
+            - containerPort: 14250
+            - containerPort: 14268
+            - containerPort: 9411
+            - containerPort: 8888
+          env:
+            - name: MY_POD_IP
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.podIP
+            - name: GOMEMLIMIT
+              value: 1600MiB
+          volumeMounts:
+            - name: otel-collector-config-vol
+              mountPath: /conf
+      volumes:
+        - configMap:
+            name: otel-collector-conf
+            items:
+              - key: otel-collector-config
+                path: otel-collector-config.yaml
+          name: otel-collector-config-vol

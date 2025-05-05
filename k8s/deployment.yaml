@@ -1,0 +1,69 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apidemo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-demo-config
+  namespace: apidemo
+data:
+  OTEL_SERVICE_NAME: api-demo
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://opentelemetry-collector.apidemo.svc.cluster.local:4317
+  OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: http://opentelemetry-collector.apidemo.svc.cluster.local:4318
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-demo
+  namespace: apidemo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-demo
+  template:
+    metadata:
+      labels:
+        app: api-demo
+    spec:
+      containers:
+        - name: api-demo
+          image: shivanshu1333/demoapi-amd:latest
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef:
+                name: api-demo-config
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: >
+                -javaagent:/app/opentelemetry-javaagent.jar
+                -Dotel.service.name=$(OTEL_SERVICE_NAME)
+                -Dotel.traces.exporter=$(OTEL_TRACES_EXPORTER)
+                -Dotel.metrics.exporter=$(OTEL_METRICS_EXPORTER)
+                -Dotel.logs.exporter=$(OTEL_LOGS_EXPORTER)
+                -Dotel.exporter.otlp.protocol=$(OTEL_EXPORTER_OTLP_PROTOCOL)
+                -Dotel.exporter.otlp.endpoint=$(OTEL_EXPORTER_OTLP_ENDPOINT)
+                -Dotel.exporter.otlp.http.endpoint=$(OTEL_EXPORTER_OTLP_HTTP_ENDPOINT)
+                -Dserver.port=8080
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-demo-service
+  namespace: apidemo
+spec:
+  selector:
+    app: api-demo
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8080
+  type: ClusterIP

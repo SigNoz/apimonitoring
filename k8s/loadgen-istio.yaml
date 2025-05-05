@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: productpage-tester
+  namespace: default  # or bookinfo, depending on where your Bookinfo app is deployed
+spec:
+  template:
+    spec:
+      containers:
+      - name: productpage-tester
+        image: curlimages/curl:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          #!/bin/sh
+          echo "Starting productpage tester job..."
+          while true; do
+            for i in $(seq 1 10); do
+              echo "Making request $i to productpage..."
+              response=$(curl -sS productpage:9080/productpage)
+              status=$?
+              
+              if [ $status -eq 0 ]; then
+                title=$(echo "$response" | grep -o "<title>.*</title>")
+                echo "Request $i successful: $title"
+              else
+                echo "Request $i failed with status: $status"
+              fi
+            done
+            
+            # Generate random delay between 10 and 180 seconds
+            DELAY=$(( RANDOM % 61 + 10 ))
+            echo "Sleeping for $DELAY seconds..."
+            sleep "$DELAY"
+          done
+      restartPolicy: Never 

@@ -1,0 +1,54 @@
+apiVersion: v1
+data:
+  otel-collector-config: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      attributes/rename:
+        actions:
+          - key: net.peer.name
+            from_attribute: peer.address
+            action: upsert
+          - key: net.peer.name
+            from_attribute: server.address
+            action: upsert
+          - key: http.url
+            from_attribute: url.full
+            action: upsert
+    exporters:
+      debug:
+        verbosity: detailed
+      otlp/staging:
+        endpoint: "ingest.us.staging.signoz.cloud:443"
+        headers:
+          signoz-ingestion-key: ${SIGNOZ_INGESTION_KEY_STAGING}
+      otlp/demo:
+        endpoint: "ingest.in.signoz.cloud:443"
+        headers:
+          signoz-ingestion-key: ${SIGNOZ_INGESTION_KEY_DEMO}
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging,otlp/demo,debug]
+        metrics:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging,otlp/demo]
+        logs:
+          receivers: [otlp]
+          processors: [attributes/rename]
+          exporters: [otlp/staging,otlp/demo]
+kind: ConfigMap
+metadata:
+  labels:
+    app: opentelemetry
+    component: otel-collector-conf
+  name: otel-collector-conf
+  namespace: observability
